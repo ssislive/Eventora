@@ -55,10 +55,12 @@ const AuthPage = () => {
 
   const handleGoogleLogin = async () => {
     setLoading(true);
+    // Ensure Supabase Dashboard > Auth > URL Configuration has this origin in "Redirect URLs"
+    const redirectTo = `${window.location.origin}${window.location.pathname || "/"}`;
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: window.location.origin,
+        redirectTo,
       },
     });
     setLoading(false);

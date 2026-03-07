@@ -59,6 +59,96 @@ export type Database = {
         }
         Relationships: []
       }
+      teams: {
+        Row: {
+          id: string
+          name: string
+          event_id: string
+          invite_code: string
+          max_members: number
+          creator_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          event_id: string
+          invite_code: string
+          max_members?: number
+          creator_id?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          event_id?: string
+          invite_code?: string
+          max_members?: number
+          creator_id?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      team_members: {
+        Row: {
+          id: string
+          team_id: string
+          user_id: string
+          display_name: string
+          email: string
+          event_id: string
+          checked_in: boolean
+          joined_at: string
+        }
+        Insert: {
+          id?: string
+          team_id: string
+          user_id: string
+          display_name: string
+          email: string
+          event_id: string
+          checked_in?: boolean
+          joined_at?: string
+        }
+        Update: {
+          id?: string
+          team_id?: string
+          user_id?: string
+          display_name?: string
+          email?: string
+          event_id?: string
+          checked_in?: boolean
+          joined_at?: string
+        }
+        Relationships: []
+      }
+      event_registrations: {
+        Row: {
+          id: string
+          event_id: string
+          user_id: string
+          display_name: string
+          email: string
+          registered_at: string
+        }
+        Insert: {
+          id?: string
+          event_id: string
+          user_id: string
+          display_name: string
+          email: string
+          registered_at?: string
+        }
+        Update: {
+          id?: string
+          event_id?: string
+          user_id?: string
+          display_name?: string
+          email?: string
+          registered_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

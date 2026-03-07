@@ -1,22 +1,109 @@
 import { useParams, Link } from "react-router-dom";
 import Navbar from "@/components/Navbar";
-import { mockEvents, mockParticipants, mockTeams } from "@/data/mockData";
+import { mockEvents, mockParticipants, mockTeams, type Participant, type Team } from "@/data/mockData";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Calendar, MapPin, Users, ArrowLeft, Wifi, Building, Globe, UserPlus, Copy } from "lucide-react";
 import { motion } from "framer-motion";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
+import { useAuth } from "@/contexts/AuthContext";
+import { supabase } from "@/integrations/supabase/client";
 
 const typeIcons = { online: Wifi, offline: Building, hybrid: Globe };
 
 const EventDetailPage = () => {
   const { id } = useParams();
+  const { user } = useAuth();
   const event = mockEvents.find((e) => e.id === id);
-  const participants = mockParticipants.filter((p) => p.eventId === id);
-  const teams = mockTeams.filter((t) => t.eventId === id);
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
   const [registered, setRegistered] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!id) return;
+    const load = async () => {
+      try {
+        const { data: regs } = await supabase
+          .from("event_registrations")
+          .select("id, event_id, user_id, display_name, email, registered_at")
+          .eq("event_id", id);
+        const list: Participant[] = (regs || []).map((r) => ({
+          id: r.id,
+          name: r.display_name,
+          email: r.email,
+          eventId: r.event_id,
+          checkedIn: false,
+          registeredAt: r.registered_at.split("T")[0],
+        }));
+        setParticipants(list);
+
+        const { data: teamsRows } = await supabase
+          .from("teams")
+          .select("id, name, event_id, invite_code, max_members, creator_id")
+          .eq("event_id", id);
+        if (teamsRows?.length) {
+          const { data: membersRows } = await supabase
+            .from("team_members")
+            .select("id, team_id, user_id, display_name, email, event_id, checked_in, joined_at")
+            .in("team_id", teamsRows.map((t) => t.id));
+          const membersByTeam = (membersRows || []).reduce<Record<string, Participant[]>>((acc, m) => {
+            const p: Participant = {
+              id: m.id,
+              name: m.display_name,
+              email: m.email,
+              eventId: m.event_id,
+              teamId: m.team_id,
+              checkedIn: m.checked_in,
+              registeredAt: m.joined_at.split("T")[0],
+            };
+            if (!acc[m.team_id]) acc[m.team_id] = [];
+            acc[m.team_id].push(p);
+            return acc;
+          }, {});
+          setTeams(
+            teamsRows.map((t) => ({
+              id: t.id,
+              name: t.name,
+              eventId: t.event_id,
+              inviteCode: t.invite_code,
+              maxMembers: t.max_members,
+              creatorId: t.creator_id ?? undefined,
+              members: membersByTeam[t.id] ?? [],
+            }))
+          );
+        } else {
+          setTeams(mockTeams.filter((t) => t.eventId === id));
+        }
+      } catch {
+        setParticipants(mockParticipants.filter((p) => p.eventId === id));
+        setTeams(mockTeams.filter((t) => t.eventId === id));
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, [id]);
+
+  useEffect(() => {
+    if (!user || !id) return;
+    const check = async () => {
+      try {
+        const { data } = await supabase
+          .from("event_registrations")
+          .select("id")
+          .eq("event_id", id)
+          .eq("user_id", user.id)
+          .maybeSingle();
+        setRegistered(!!data);
+      } catch {
+        setRegistered(false);
+      }
+    };
+    check();
+  }, [user?.id, id]);
 
   if (!event) {
     return (
@@ -32,8 +119,39 @@ const EventDetailPage = () => {
 
   const TypeIcon = typeIcons[event.type];
 
-  const handleRegister = () => {
+  const handleRegister = async () => {
+    if (!user) {
+      toast.error("Please log in to register");
+      return;
+    }
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("display_name")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    const displayName = profile?.display_name || user.email?.split("@")[0] || "User";
+    const { error } = await supabase.from("event_registrations").insert({
+      event_id: id!,
+      user_id: user.id,
+      display_name: displayName,
+      email: user.email ?? "",
+    });
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     setRegistered(true);
+    setParticipants((prev) => [
+      ...prev,
+      {
+        id: `reg-${user.id}-${Date.now()}`,
+        name: displayName,
+        email: user.email ?? "",
+        eventId: id!,
+        checkedIn: false,
+        registeredAt: new Date().toISOString().split("T")[0],
+      },
+    ]);
     toast.success("Successfully registered!", { description: `You are now registered for ${event.title}` });
   };
 
@@ -68,11 +186,11 @@ const EventDetailPage = () => {
             <Button
               size="lg"
               onClick={handleRegister}
-              disabled={registered}
+              disabled={!user || registered}
               className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
             >
               <UserPlus className="w-4 h-4" />
-              {registered ? "Registered ✓" : "Register Now"}
+              {!user ? "Log in to register" : registered ? "Registered ✓" : "Register Now"}
             </Button>
           </div>
 

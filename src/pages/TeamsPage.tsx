@@ -24,14 +24,68 @@ const generateInviteCode = () => {
 const TeamsPage = () => {
   const { user } = useAuth();
   const [displayName, setDisplayName] = useState<string>("");
-  const [teams, setTeams] = useState<Team[]>(mockTeams);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [teamsLoading, setTeamsLoading] = useState(true);
   const [teamName, setTeamName] = useState("");
-  const [eventId, setEventId] = useState(mockEvents[0].id);
+  const [eventId, setEventId] = useState(mockEvents[0]?.id ?? "");
   const [joinCode, setJoinCode] = useState("");
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [joinDialogOpen, setJoinDialogOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
   const [editName, setEditName] = useState("");
+
+  const fetchTeams = async () => {
+    setTeamsLoading(true);
+    try {
+      const { data: teamsRows, error: teamsErr } = await supabase
+        .from("teams")
+        .select("id, name, event_id, invite_code, max_members, creator_id");
+      if (teamsErr || !teamsRows?.length) {
+        setTeams(mockTeams);
+        return;
+      }
+      const { data: membersRows, error: membersErr } = await supabase
+        .from("team_members")
+        .select("id, team_id, user_id, display_name, email, event_id, checked_in, joined_at");
+      if (membersErr) {
+        setTeams(mockTeams);
+        return;
+      }
+      const membersByTeam = (membersRows || []).reduce<Record<string, Participant[]>>((acc, m) => {
+        const p: Participant = {
+          id: m.id,
+          name: m.display_name,
+          email: m.email,
+          eventId: m.event_id,
+          teamId: m.team_id,
+          checkedIn: m.checked_in,
+          registeredAt: m.joined_at.split("T")[0],
+        };
+        if (!acc[m.team_id]) acc[m.team_id] = [];
+        acc[m.team_id].push(p);
+        return acc;
+      }, {});
+      setTeams(
+        teamsRows.map((t) => ({
+          id: t.id,
+          name: t.name,
+          eventId: t.event_id,
+          inviteCode: t.invite_code,
+          maxMembers: t.max_members,
+          creatorId: t.creator_id ?? undefined,
+          members: membersByTeam[t.id] ?? [],
+        }))
+      );
+    } catch {
+      setTeams(mockTeams);
+    } finally {
+      setTeamsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchTeams();
+  }, []);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -42,7 +96,7 @@ const TeamsPage = () => {
     fetchProfile();
   }, [user?.id, user?.email]);
 
-  const handleCreateTeam = () => {
+  const handleCreateTeam = async () => {
     if (!user) {
       toast.error("Please log in to create a team");
       return;
@@ -52,31 +106,42 @@ const TeamsPage = () => {
       return;
     }
     const inviteCode = generateInviteCode();
-    const creatorParticipant: Participant = {
-      id: `p-${user?.id || "guest"}-${Date.now()}`,
-      name: displayName || user?.email || "You",
-      email: user?.email || "",
-      eventId,
-      teamId: `t-${Date.now()}`,
-      checkedIn: false,
-      registeredAt: new Date().toISOString().split("T")[0],
-    };
-    const newTeam: Team = {
-      id: `t-${Date.now()}`,
-      name: teamName.trim(),
-      eventId,
-      members: [creatorParticipant],
-      maxMembers: 4,
-      inviteCode,
-      creatorId: user?.id,
-    };
-    setTeams((prev) => [newTeam, ...prev]);
+    const { data: teamRow, error: teamErr } = await supabase
+      .from("teams")
+      .insert({
+        name: teamName.trim(),
+        event_id: eventId,
+        invite_code: inviteCode,
+        max_members: 4,
+        creator_id: user.id,
+      })
+      .select("id")
+      .single();
+    if (teamErr || !teamRow) {
+      toast.error(teamErr?.message || "Failed to create team");
+      return;
+    }
+    const { error: memberErr } = await supabase.from("team_members").insert({
+      team_id: teamRow.id,
+      user_id: user.id,
+      display_name: displayName || user.email || "You",
+      email: user.email || "",
+      event_id: eventId,
+    });
+    if (memberErr) {
+      toast.error("Team created but failed to add you as member.");
+      await fetchTeams();
+      setTeamName("");
+      setCreateDialogOpen(false);
+      return;
+    }
+    await fetchTeams();
     setTeamName("");
     setCreateDialogOpen(false);
     toast.success("Team created!", { description: `${teamName} has been created` });
   };
 
-  const handleJoinTeam = () => {
+  const handleJoinTeam = async () => {
     if (!user) {
       toast.error("Please log in to join a team");
       return;
@@ -85,45 +150,62 @@ const TeamsPage = () => {
       toast.error("Please enter an invite code");
       return;
     }
-    const teamIndex = teams.findIndex((t) => t.inviteCode.toUpperCase() === joinCode.trim().toUpperCase());
-    if (teamIndex === -1) {
+    const { data: teamRow, error: findErr } = await supabase
+      .from("teams")
+      .select("id, name, event_id, max_members")
+      .ilike("invite_code", joinCode.trim())
+      .maybeSingle();
+    if (findErr || !teamRow) {
       toast.error("Invalid invite code");
       return;
     }
-    const team = teams[teamIndex];
-    if (team.members.length >= team.maxMembers) {
+    const { count } = await supabase
+      .from("team_members")
+      .select("id", { count: "exact", head: true })
+      .eq("team_id", teamRow.id);
+    if ((count ?? 0) >= teamRow.max_members) {
       toast.error("Team is full");
       setJoinCode("");
       return;
     }
-    const memberName = displayName || user?.email || "Guest";
-    const newMember: Participant = {
-      id: `p-${user?.id || "guest"}-${Date.now()}`,
-      name: memberName,
-      email: user?.email || "",
-      eventId: team.eventId,
-      teamId: team.id,
-      checkedIn: false,
-      registeredAt: new Date().toISOString().split("T")[0],
-    };
-    setTeams((prev) =>
-      prev.map((t, i) =>
-        i === teamIndex ? { ...t, members: [...t.members, newMember] } : t
-      )
-    );
+    const { error: joinErr } = await supabase.from("team_members").insert({
+      team_id: teamRow.id,
+      user_id: user.id,
+      display_name: displayName || user.email || "Guest",
+      email: user.email || "",
+      event_id: teamRow.event_id,
+    });
+    if (joinErr) {
+      toast.error(joinErr.message || "Failed to join team");
+      return;
+    }
+    await fetchTeams();
     setJoinCode("");
     setJoinDialogOpen(false);
-    toast.success(`Joined ${team.name}!`);
+    toast.success(`Joined ${teamRow.name}!`);
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!editingTeam || !editName.trim()) return;
-    setTeams((prev) =>
-      prev.map((t) => (t.id === editingTeam.id ? { ...t, name: editName.trim() } : t))
-    );
+    const isDbTeam = editingTeam.id.length === 36 && editingTeam.id.includes("-");
+    if (isDbTeam) {
+      const { error } = await supabase
+        .from("teams")
+        .update({ name: editName.trim() })
+        .eq("id", editingTeam.id);
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+    } else {
+      setTeams((prev) =>
+        prev.map((t) => (t.id === editingTeam.id ? { ...t, name: editName.trim() } : t))
+      );
+    }
     setEditingTeam(null);
     setEditName("");
     toast.success("Team updated!");
+    if (isDbTeam) await fetchTeams();
   };
 
   const handleCopyInvite = (code: string) => {
@@ -225,6 +307,9 @@ const TeamsPage = () => {
           </div>
 
           {/* Team Cards */}
+          {teamsLoading ? (
+            <div className="text-muted-foreground py-8">Loading teams…</div>
+          ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {teams.map((team, i) => {
               const event = mockEvents.find((e) => e.id === team.eventId);
@@ -295,6 +380,7 @@ const TeamsPage = () => {
               );
             })}
           </div>
+          )}
         </motion.div>
       </div>
     </div>
