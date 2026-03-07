@@ -32,6 +32,7 @@ export interface Team {
   members: Participant[];
   maxMembers: number;
   inviteCode: string;
+  creatorId?: string;
 }
 
 export interface Notification {
@@ -130,9 +131,9 @@ export const mockParticipants: Participant[] = [
 ];
 
 export const mockTeams: Team[] = [
-  { id: 't1', name: 'Code Crusaders', eventId: '1', members: [mockParticipants[0], mockParticipants[1]], maxMembers: 4, inviteCode: 'CC-2026' },
-  { id: 't2', name: 'Pixel Pirates', eventId: '1', members: [mockParticipants[2]], maxMembers: 4, inviteCode: 'PP-2026' },
-  { id: 't3', name: 'Design Ninjas', eventId: '3', members: [mockParticipants[6], mockParticipants[7]], maxMembers: 3, inviteCode: 'DN-2026' },
+  { id: 't1', name: 'Code Crusaders', eventId: '1', members: [mockParticipants[0], mockParticipants[1]], maxMembers: 4, inviteCode: 'CC-2026', creatorId: undefined },
+  { id: 't2', name: 'Pixel Pirates', eventId: '1', members: [mockParticipants[2]], maxMembers: 4, inviteCode: 'PP-2026', creatorId: undefined },
+  { id: 't3', name: 'Design Ninjas', eventId: '3', members: [mockParticipants[6], mockParticipants[7]], maxMembers: 3, inviteCode: 'DN-2026', creatorId: undefined },
 ];
 
 export const mockNotifications: Notification[] = [

@@ -4,8 +4,8 @@ import { Calendar, LayoutDashboard, Bell, Users, Menu, X, LogIn, LogOut, Shield 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { mockNotifications } from "@/data/mockData";
 import { useAuth } from "@/contexts/AuthContext";
+import { useNotifications } from "@/contexts/NotificationContext";
 
 const navItems = [
   { to: "/", label: "Events", icon: Calendar },
@@ -18,7 +18,7 @@ const Navbar = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const unreadCount = mockNotifications.filter((n) => !n.read).length;
+  const { unreadCount } = useNotifications();
   const { user, role, signOut } = useAuth();
 
   const handleSignOut = async () => {

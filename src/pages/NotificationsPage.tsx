@@ -1,31 +1,27 @@
 import Navbar from "@/components/Navbar";
-import { mockNotifications, mockEvents } from "@/data/mockData";
+import { mockEvents } from "@/data/mockData";
+import { useNotifications } from "@/contexts/NotificationContext";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Bell, Check, Mail, MessageCircle, Globe } from "lucide-react";
 import { motion } from "framer-motion";
-import { useState } from "react";
 import { toast } from "sonner";
 
 const channelIcons = { email: Mail, whatsapp: MessageCircle, website: Globe };
 
 const NotificationsPage = () => {
-  const [notifications, setNotifications] = useState(mockNotifications);
+  const { notifications, markAsRead, markAllRead, unreadCount } = useNotifications();
 
-  const markAsRead = (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+  const handleMarkAsRead = (id: string) => {
+    markAsRead(id);
     toast.success("Marked as read");
   };
 
-  const markAllRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  const handleMarkAllRead = () => {
+    markAllRead();
     toast.success("All notifications marked as read");
   };
-
-  const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
     <div className="min-h-screen bg-background">
@@ -40,7 +36,7 @@ const NotificationsPage = () => {
               </p>
             </div>
             {unreadCount > 0 && (
-              <Button variant="outline" size="sm" onClick={markAllRead} className="gap-1">
+              <Button variant="outline" size="sm" onClick={handleMarkAllRead} className="gap-1">
                 <Check className="w-4 h-4" /> Mark all read
               </Button>
             )}
@@ -85,7 +81,7 @@ const NotificationsPage = () => {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => markAsRead(notif.id)}
+                          onClick={() => handleMarkAsRead(notif.id)}
                           className="text-xs flex-shrink-0"
                         >
                           <Check className="w-4 h-4" />
